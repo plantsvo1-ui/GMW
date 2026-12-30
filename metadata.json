@@ -1,0 +1,6 @@
+{
+  "name": "GeoMock Studio",
+  "description": "Native Android GPS Mock Location & Route Simulation source suite with interactive OpenStreetMap simulator and Haversine interpolation engine.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

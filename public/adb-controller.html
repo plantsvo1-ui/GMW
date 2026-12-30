@@ -1,0 +1,867 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>GeoMock WebADB — Minimal WebADB GPS &amp; Time Controller</title>
+  <link
+    rel="stylesheet"
+    href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+    crossorigin=""
+  />
+  <style>
+    :root {
+      --bg: #0b1120;
+      --surface: #111827;
+      --surface-muted: #1e293b;
+      --surface-hover: #273549;
+      --fg: #f8fafc;
+      --fg-muted: #cbd5e1;
+      --primary: #2563eb;
+      --primary-hover: #1d4ed8;
+      --primary-fg: #ffffff;
+      --border: #334155;
+      --ring: #60a5fa;
+      --ok: #4ade80;
+      --ok-bg: #052e16;
+      --danger: #f87171;
+      --code-bg: #020617;
+      --code-fg: #f8fafc;
+      color-scheme: dark;
+    }
+
+    [data-theme="light"] {
+      --bg: #f8fafc;
+      --surface: #ffffff;
+      --surface-muted: #f1f5f9;
+      --surface-hover: #e2e8f0;
+      --fg: #0f172a;
+      --fg-muted: #475569;
+      --primary: #1d4ed8;
+      --primary-hover: #1e40af;
+      --primary-fg: #ffffff;
+      --border: #cbd5e1;
+      --ring: #2563eb;
+      --ok: #15803d;
+      --ok-bg: #dcfce7;
+      --danger: #b91c1c;
+      --code-bg: #0b1120;
+      --code-fg: #f8fafc;
+      color-scheme: light;
+    }
+
+    * { box-sizing: border-box; }
+    html { font-size: 16px; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      background: var(--bg);
+      color: var(--fg);
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      font-size: 1rem;
+      line-height: 1.5;
+    }
+
+    .mono {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-variant-numeric: tabular-nums;
+    }
+
+    header {
+      border-bottom: 1px solid var(--border);
+      background: var(--surface);
+    }
+
+    .header-inner {
+      max-width: 1280px;
+      margin: 0 auto;
+      padding: 10px 16px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .header-brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    h1.brand {
+      margin: 0;
+      font-size: 1.125rem;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+      white-space: nowrap;
+    }
+
+    .usb-status {
+      font-size: 0.75rem;
+      color: var(--fg-muted);
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .usb-status.connected { color: var(--ok); font-weight: 600; }
+
+    .header-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    button {
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      min-height: 44px;
+      min-width: 44px;
+      border: 1px solid var(--border);
+      background: var(--surface-muted);
+      color: var(--fg);
+      border-radius: 8px;
+      padding: 8px 12px;
+      font-size: 0.75rem;
+      font-weight: 600;
+      white-space: nowrap;
+      transition: opacity 150ms cubic-bezier(0.16, 1, 0.3, 1), transform 150ms cubic-bezier(0.16, 1, 0.3, 1);
+    }
+    button:hover:not(:disabled) {
+      background: var(--surface-hover);
+      border-color: var(--fg-muted);
+    }
+    button:active:not(:disabled) { transform: scale(0.98); }
+    button:disabled { cursor: not-allowed; opacity: 0.45; }
+
+    button.primary {
+      background: var(--primary);
+      border-color: var(--primary);
+      color: var(--primary-fg);
+      font-size: 0.875rem;
+    }
+    button.primary:hover:not(:disabled) {
+      background: var(--primary-hover);
+      border-color: var(--primary-hover);
+    }
+
+    button.copied {
+      border-color: var(--ok);
+      background: var(--ok-bg);
+      color: var(--ok);
+    }
+
+    button:focus-visible,
+    input:focus-visible,
+    summary:focus-visible {
+      outline: 2px solid var(--ring);
+      outline-offset: 2px;
+    }
+
+    main {
+      max-width: 1280px;
+      margin: 0 auto;
+      padding: 16px;
+      display: grid;
+      grid-template-columns: 1.35fr 1fr;
+      gap: 16px;
+    }
+    @media (max-width: 960px) {
+      main { grid-template-columns: 1fr; }
+    }
+
+    .panel {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      overflow: hidden;
+      min-width: 0;
+    }
+
+    #map {
+      width: 100%;
+      height: 100%;
+      min-height: 600px;
+      background: var(--code-bg);
+    }
+    @media (max-width: 960px) {
+      #map { min-height: 360px; }
+    }
+
+    #map .leaflet-bar a,
+    #map.leaflet-touch .leaflet-bar a {
+      width: 44px;
+      height: 44px;
+      line-height: 44px;
+      font-size: 1.25rem;
+    }
+
+    .sovereignty-marker { background: transparent; border: 0; pointer-events: none; }
+    .sovereignty-label {
+      display: inline-block;
+      transform: translate(-50%, -50%);
+      background: rgba(11, 17, 32, 0.88);
+      color: #f8fafc;
+      border: 1px solid rgba(248, 250, 252, 0.28);
+      border-radius: 6px;
+      padding: 4px 10px;
+      font-size: 0.75rem;
+      font-weight: 600;
+      white-space: nowrap;
+      pointer-events: none;
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.45);
+    }
+
+    .controls {
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    .section {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .section-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    h2.sec-title {
+      margin: 0;
+      font-size: 0.875rem;
+      font-weight: 700;
+      color: var(--fg);
+    }
+
+    .btn-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .grid-2 {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+      gap: 10px;
+    }
+
+    label {
+      display: block;
+      font-size: 0.75rem;
+      font-weight: 600;
+      color: var(--fg);
+      margin-bottom: 4px;
+    }
+
+    input {
+      width: 100%;
+      min-height: 44px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      color: var(--fg);
+      border-radius: 8px;
+      padding: 8px 12px;
+      font-size: 0.75rem;
+    }
+    input[aria-invalid="true"] { border-color: var(--danger); }
+
+    .field-error {
+      margin-top: 4px;
+      font-size: 0.75rem;
+      color: var(--danger);
+      font-weight: 500;
+    }
+
+    hr {
+      border: 0;
+      border-top: 1px solid var(--border);
+      margin: 0;
+    }
+
+    .seg {
+      display: inline-flex;
+      gap: 4px;
+      padding: 4px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--bg);
+    }
+
+    .seg button {
+      border: 0;
+      background: transparent;
+      color: var(--fg-muted);
+      padding: 6px 12px;
+    }
+
+    .seg button[aria-pressed="true"],
+    .seg button[aria-selected="true"] {
+      background: var(--primary);
+      color: var(--primary-fg);
+    }
+
+    details {
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      background: var(--bg);
+    }
+
+    details summary {
+      min-height: 44px;
+      padding: 8px 12px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      cursor: pointer;
+      list-style: none;
+      font-size: 0.75rem;
+      font-weight: 600;
+      color: var(--fg-muted);
+    }
+
+    details[open] summary { border-bottom: 1px solid var(--border); }
+    .details-body { padding: 10px; }
+
+    .output-box {
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      background: var(--code-bg);
+      color: var(--code-fg);
+      overflow: hidden;
+    }
+
+    .output-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+      padding: 8px 10px;
+      border-bottom: 1px solid var(--border);
+      background: var(--surface-muted);
+    }
+
+    .copy-feedback {
+      font-size: 0.75rem;
+      font-weight: 600;
+      color: var(--ok);
+    }
+
+    .output-body { padding: 12px; }
+    .output-hint {
+      margin: 0 0 6px;
+      font-size: 0.75rem;
+      color: #cbd5e1;
+    }
+
+    pre {
+      margin: 0;
+      font-size: 0.75rem;
+      line-height: 1.5;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+      word-break: break-all;
+      color: var(--code-fg);
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        animation-duration: 0.01ms !important;
+        transition-duration: 0.01ms !important;
+      }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="header-inner">
+      <div class="header-brand">
+        <h1 class="brand">GeoMock WebADB</h1>
+        <span id="usbStatus" class="usb-status" role="status" aria-live="polite">
+          <span aria-hidden="true">○</span>
+          <span>USB: Not paired</span>
+        </span>
+      </div>
+      <div class="header-actions">
+        <button type="button" id="connectUsbBtn">Connect USB</button>
+        <button type="button" id="themeToggleBtn" aria-label="Switch to light mode">Light Mode</button>
+        <button type="button" id="downloadBtn" class="primary">Download HTML</button>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <section class="panel">
+      <div id="map" aria-label="Interactive Esri World Imagery map selector"></div>
+    </section>
+
+    <section class="panel controls">
+      <!-- Section 1: Location (GPS) -->
+      <div class="section">
+        <div class="section-head">
+          <h2 class="sec-title">1. Location (GPS)</h2>
+          <div class="btn-row" role="group" aria-label="Quick-jump locations">
+            <button type="button" data-jump="10.7769,106.7009,14">HCMC</button>
+            <button type="button" data-jump="16.5,112.0,8">Hoàng Sa</button>
+            <button type="button" data-jump="9.5,114.2,8">Trường Sa</button>
+          </div>
+        </div>
+        <div class="grid-2">
+          <div>
+            <label for="latInput">Latitude</label>
+            <input id="latInput" class="mono" type="text" inputmode="decimal" value="10.776900" aria-invalid="false" aria-describedby="latError" />
+            <div id="latError" class="field-error" role="alert" hidden></div>
+          </div>
+          <div>
+            <label for="lonInput">Longitude</label>
+            <input id="lonInput" class="mono" type="text" inputmode="decimal" value="106.700900" aria-invalid="false" aria-describedby="lonError" />
+            <div id="lonError" class="field-error" role="alert" hidden></div>
+          </div>
+        </div>
+      </div>
+
+      <hr />
+
+      <!-- Section 2: Date & Time -->
+      <div class="section">
+        <div class="section-head">
+          <h2 class="sec-title">2. Date &amp; Time</h2>
+          <button type="button" id="nowBtn">Now</button>
+        </div>
+        <div class="grid-2">
+          <div>
+            <label for="dateInput">Date</label>
+            <input id="dateInput" class="mono" type="date" aria-invalid="false" aria-describedby="dateError" />
+            <div id="dateError" class="field-error" role="alert" hidden></div>
+          </div>
+          <div>
+            <label for="timeInput">Time</label>
+            <input id="timeInput" class="mono" type="time" step="1" aria-invalid="false" aria-describedby="timeError" />
+            <div id="timeError" class="field-error" role="alert" hidden></div>
+          </div>
+        </div>
+      </div>
+
+      <hr />
+
+      <!-- Section 3: GNSS / Mock GPS Options -->
+      <div class="section">
+        <div class="section-head">
+          <h2 class="sec-title">3. GNSS / Mock GPS Options</h2>
+          <div class="seg" role="group" aria-label="Location provider">
+            <button type="button" data-provider="gps" aria-pressed="true">GPS</button>
+            <button type="button" data-provider="gnss" aria-pressed="false">GNSS</button>
+          </div>
+        </div>
+        <div class="grid-2">
+          <div>
+            <label for="altInput">Altitude (m)</label>
+            <input id="altInput" class="mono" type="text" inputmode="decimal" value="10" aria-invalid="false" aria-describedby="altError" />
+            <div id="altError" class="field-error" role="alert" hidden></div>
+          </div>
+          <div>
+            <label for="accInput">Accuracy (m)</label>
+            <input id="accInput" class="mono" type="text" inputmode="decimal" value="3" aria-invalid="false" aria-describedby="accError" />
+            <div id="accError" class="field-error" role="alert" hidden></div>
+          </div>
+        </div>
+
+        <details>
+          <summary><span>Bearing / Speed (optional)</span><span aria-hidden="true">▾</span></summary>
+          <div class="details-body grid-2">
+            <div>
+              <label for="bearingInput">Bearing (°)</label>
+              <input id="bearingInput" class="mono" type="text" inputmode="decimal" placeholder="e.g. 90" />
+            </div>
+            <div>
+              <label for="speedInput">Speed (m/s)</label>
+              <input id="speedInput" class="mono" type="text" inputmode="decimal" placeholder="e.g. 8.5" />
+            </div>
+          </div>
+        </details>
+      </div>
+
+      <hr />
+
+      <!-- Unified Action & Output -->
+      <div class="section">
+        <div class="btn-row">
+          <button type="button" id="copyAllBtn" class="primary" style="flex:1;">Generate &amp; Copy All</button>
+          <span id="copyAllStatus" class="copy-feedback" role="status" aria-live="polite" hidden>Copied!</span>
+        </div>
+
+        <div class="output-box">
+          <div class="output-head">
+            <div class="seg" role="tablist" aria-label="ADB command output">
+              <button type="button" role="tab" data-tab="broadcast" aria-selected="true">1. Broadcast GPS + GNSS</button>
+              <button type="button" role="tab" data-tab="datetime" aria-selected="false">2. System Date/Time</button>
+            </div>
+            <div class="btn-row">
+              <span id="copyActiveStatus" class="copy-feedback" role="status" aria-live="polite" hidden>Copied!</span>
+              <button type="button" id="copyActiveBtn" aria-label="Copy selected command">Copy</button>
+            </div>
+          </div>
+          <div class="output-body" role="tabpanel">
+            <p id="outputHint" class="output-hint">Targets com.mockgps.simulator via USB broadcast</p>
+            <pre id="cmdPreview" class="mono"></pre>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+  <script>
+    (function () {
+      const latInput = document.getElementById('latInput');
+      const lonInput = document.getElementById('lonInput');
+      const dateInput = document.getElementById('dateInput');
+      const timeInput = document.getElementById('timeInput');
+      const altInput = document.getElementById('altInput');
+      const accInput = document.getElementById('accInput');
+      const bearingInput = document.getElementById('bearingInput');
+      const speedInput = document.getElementById('speedInput');
+
+      const latError = document.getElementById('latError');
+      const lonError = document.getElementById('lonError');
+      const dateError = document.getElementById('dateError');
+      const timeError = document.getElementById('timeError');
+      const altError = document.getElementById('altError');
+      const accError = document.getElementById('accError');
+
+      const copyAllBtn = document.getElementById('copyAllBtn');
+      const copyActiveBtn = document.getElementById('copyActiveBtn');
+      const copyAllStatus = document.getElementById('copyAllStatus');
+      const copyActiveStatus = document.getElementById('copyActiveStatus');
+      const outputHint = document.getElementById('outputHint');
+      const cmdPreview = document.getElementById('cmdPreview');
+      const usbStatus = document.getElementById('usbStatus');
+      const themeToggleBtn = document.getElementById('themeToggleBtn');
+
+      let map = null;
+      let marker = null;
+      let lastValidLat = 10.7769;
+      let lastValidLon = 106.7009;
+      let provider = 'gps';
+      let activeTab = 'broadcast';
+
+      function pad(n) { return String(n).padStart(2, '0'); }
+
+      function setFieldError(inputEl, errEl, msg) {
+        if (msg) {
+          inputEl.setAttribute('aria-invalid', 'true');
+          errEl.textContent = msg;
+          errEl.hidden = false;
+        } else {
+          inputEl.setAttribute('aria-invalid', 'false');
+          errEl.textContent = '';
+          errEl.hidden = true;
+        }
+      }
+
+      function getSelectedTimestampMs() {
+        const dp = (dateInput.value || '').trim().split('-');
+        if (dp.length !== 3) return Date.now();
+        const y = Number(dp[0]), m = Number(dp[1]), d = Number(dp[2]);
+        if (!Number.isInteger(y) || !Number.isInteger(m) || !Number.isInteger(d) || m < 1 || m > 12 || d < 1 || d > 31) return Date.now();
+        const tp = (timeInput.value || '').trim().split(':');
+        if (tp.length < 2 || tp.length > 3) return Date.now();
+        const hh = Number(tp[0]), min = Number(tp[1]), ss = tp.length === 3 ? Number(tp[2]) : 0;
+        if (!Number.isInteger(hh) || !Number.isInteger(min) || !Number.isInteger(ss) || hh < 0 || hh > 23 || min < 0 || min > 59 || ss < 0 || ss > 59) return Date.now();
+        const dt = new Date(y, m - 1, d, hh, min, ss, 0);
+        if (dt.getFullYear() !== y || dt.getMonth() !== m - 1 || dt.getDate() !== d) return Date.now();
+        const ms = dt.getTime();
+        return Number.isFinite(ms) ? ms : Date.now();
+      }
+
+      function formatAdbDate(ms) {
+        const d = new Date(ms);
+        return `${pad(d.getMonth() + 1)}${pad(d.getDate())}${pad(d.getHours())}${pad(d.getMinutes())}${d.getFullYear()}.${pad(d.getSeconds())}`;
+      }
+
+      function validateForm() {
+        let valid = true;
+        const lat = Number(latInput.value.trim());
+        const lon = Number(lonInput.value.trim());
+        if (!latInput.value.trim() || !Number.isFinite(lat) || lat < -90 || lat > 90) {
+          setFieldError(latInput, latError, !latInput.value.trim() ? 'Latitude is required.' : 'Enter a latitude between -90 and 90.');
+          valid = false;
+        } else {
+          setFieldError(latInput, latError, '');
+          lastValidLat = lat;
+        }
+        if (!lonInput.value.trim() || !Number.isFinite(lon) || lon < -180 || lon > 180) {
+          setFieldError(lonInput, lonError, !lonInput.value.trim() ? 'Longitude is required.' : 'Enter a longitude between -180 and 180.');
+          valid = false;
+        } else {
+          setFieldError(lonInput, lonError, '');
+          lastValidLon = lon;
+        }
+        if (!dateInput.value) { setFieldError(dateInput, dateError, 'Date is required.'); valid = false; } else { setFieldError(dateInput, dateError, ''); }
+        if (!timeInput.value) { setFieldError(timeInput, timeError, 'Time is required.'); valid = false; } else { setFieldError(timeInput, timeError, ''); }
+        const alt = Number(altInput.value.trim());
+        if (!altInput.value.trim() || !Number.isFinite(alt)) { setFieldError(altInput, altError, 'Enter numeric altitude (m).'); valid = false; } else { setFieldError(altInput, altError, ''); }
+        const acc = Number(accInput.value.trim());
+        if (!accInput.value.trim() || !Number.isFinite(acc) || acc < 0) { setFieldError(accInput, accError, 'Enter accuracy >= 0 (m).'); valid = false; } else { setFieldError(accInput, accError, ''); }
+
+        copyAllBtn.disabled = !valid;
+        copyActiveBtn.disabled = !valid;
+        return valid;
+      }
+
+      function buildCommands() {
+        const ms = getSelectedTimestampMs();
+        const alt = Number.isFinite(Number(altInput.value.trim())) ? Number(altInput.value.trim()) : 10;
+        const acc = Number.isFinite(Number(accInput.value.trim())) && Number(accInput.value.trim()) >= 0 ? Number(accInput.value.trim()) : 3;
+        const parts = [
+          'adb shell am broadcast -a com.mockgps.simulator.SET_MOCK',
+          `--ef lat ${lastValidLat.toFixed(6)}`,
+          `--ef lng ${lastValidLon.toFixed(6)}`,
+          `--el time_ms ${ms}`,
+          `--ef alt ${alt}`,
+          `--ef acc ${acc}`
+        ];
+        if (provider === 'gnss') parts.push('--es provider gnss');
+        const brg = bearingInput.value.trim();
+        if (brg && Number.isFinite(Number(brg))) parts.push(`--ef bearing ${Number(brg)}`);
+        const spd = speedInput.value.trim();
+        if (spd && Number.isFinite(Number(spd))) parts.push(`--ef speed ${Number(spd)}`);
+
+        const broadcast = parts.join(' ');
+        const datetime = `adb shell settings put global auto_time 0 && adb shell date ${formatAdbDate(ms)}`;
+        return { broadcast, datetime };
+      }
+
+      function renderOutput() {
+        validateForm();
+        const cmds = buildCommands();
+        if (activeTab === 'broadcast') {
+          outputHint.textContent = 'Targets com.mockgps.simulator via USB broadcast';
+          cmdPreview.textContent = cmds.broadcast;
+        } else {
+          outputHint.textContent = 'Requires root or emulator for system clock override';
+          cmdPreview.textContent = cmds.datetime;
+        }
+      }
+
+      function setNow() {
+        const now = new Date();
+        dateInput.value = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+        timeInput.value = `${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}`;
+      }
+
+      function setPoint(lat, lon, panZoom) {
+        latInput.value = lat.toFixed(6);
+        lonInput.value = lon.toFixed(6);
+        if (marker) marker.setLatLng([lat, lon]);
+        if (map && panZoom) {
+          map.setView([lat, lon], panZoom);
+        }
+        renderOutput();
+      }
+
+      function initMap() {
+        const mapEl = document.getElementById('map');
+        if (typeof L !== 'undefined') {
+          map = L.map(mapEl, {
+            minZoom: 4,
+            maxZoom: 19,
+            maxBounds: [[-85, -180], [85, 180]],
+            maxBoundsViscosity: 1.0
+          }).setView([10.7769, 106.7009], 14);
+          L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+            maxZoom: 19,
+            noWrap: true,
+            attribution: 'Tiles &copy; Esri &mdash; Source: Esri, Maxar, Earthstar Geographics'
+          }).addTo(map);
+
+          [
+            { name: 'Quần đảo Hoàng Sa (Việt Nam)', coords: [16.5, 112.0] },
+            { name: 'Quần đảo Trường Sa (Việt Nam)', coords: [9.5, 114.2] }
+          ].forEach(function (item) {
+            L.marker(item.coords, {
+              interactive: false,
+              keyboard: false,
+              zIndexOffset: 200,
+              icon: L.divIcon({
+                className: 'sovereignty-marker',
+                iconSize: [0, 0],
+                iconAnchor: [0, 0],
+                html: `<span class="sovereignty-label">${item.name}</span>`
+              })
+            }).addTo(map);
+          });
+
+          marker = L.marker([10.7769, 106.7009], { draggable: true }).addTo(map);
+          marker.on('drag', function (e) {
+            const pos = e.target.getLatLng();
+            latInput.value = pos.lat.toFixed(6);
+            lonInput.value = pos.lng.toFixed(6);
+            renderOutput();
+          });
+          map.on('click', function (e) {
+            setPoint(e.latlng.lat, e.latlng.lng, null);
+          });
+        }
+      }
+
+      async function copyText(text) {
+        if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+          try { await navigator.clipboard.writeText(text); return true; } catch (_) {}
+        }
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.setAttribute('readonly', '');
+        ta.style.position = 'fixed';
+        ta.style.left = '-9999px';
+        document.body.appendChild(ta);
+        ta.select();
+        let ok = false;
+        try { ok = document.execCommand('copy'); } catch (_) {}
+        document.body.removeChild(ta);
+        return ok;
+      }
+
+      document.querySelectorAll('[data-jump]').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          const [lat, lon, z] = btn.getAttribute('data-jump').split(',').map(Number);
+          setPoint(lat, lon, z);
+        });
+      });
+
+      document.querySelectorAll('[data-provider]').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          provider = btn.getAttribute('data-provider');
+          document.querySelectorAll('[data-provider]').forEach(function (b) {
+            b.setAttribute('aria-pressed', b === btn ? 'true' : 'false');
+          });
+          renderOutput();
+        });
+      });
+
+      document.querySelectorAll('[data-tab]').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          activeTab = btn.getAttribute('data-tab');
+          document.querySelectorAll('[data-tab]').forEach(function (b) {
+            b.setAttribute('aria-selected', b === btn ? 'true' : 'false');
+          });
+          renderOutput();
+        });
+      });
+
+      [latInput, lonInput].forEach(function (el) {
+        el.addEventListener('input', function () {
+          if (validateForm()) {
+            if (marker) marker.setLatLng([lastValidLat, lastValidLon]);
+            if (map) map.panTo([lastValidLat, lastValidLon]);
+          }
+          renderOutput();
+        });
+      });
+
+      [dateInput, timeInput, altInput, accInput, bearingInput, speedInput].forEach(function (el) {
+        el.addEventListener('input', renderOutput);
+        el.addEventListener('change', renderOutput);
+      });
+
+      document.getElementById('nowBtn').addEventListener('click', function () {
+        setNow();
+        renderOutput();
+      });
+
+      copyAllBtn.addEventListener('click', async function () {
+        if (!validateForm()) return;
+        const cmds = buildCommands();
+        if (await copyText(`${cmds.broadcast}\n${cmds.datetime}`)) {
+          copyAllStatus.hidden = false;
+          copyAllBtn.textContent = '✓ Copied!';
+          copyAllBtn.classList.add('copied');
+          setTimeout(function () {
+            copyAllStatus.hidden = true;
+            copyAllBtn.textContent = 'Generate & Copy All';
+            copyAllBtn.classList.remove('copied');
+          }, 1800);
+        }
+      });
+
+      copyActiveBtn.addEventListener('click', async function () {
+        if (!validateForm()) return;
+        if (await copyText(cmdPreview.textContent || '')) {
+          copyActiveStatus.hidden = false;
+          copyActiveBtn.textContent = '✓ Copied!';
+          copyActiveBtn.classList.add('copied');
+          setTimeout(function () {
+            copyActiveStatus.hidden = true;
+            copyActiveBtn.textContent = 'Copy';
+            copyActiveBtn.classList.remove('copied');
+          }, 1800);
+        }
+      });
+
+      themeToggleBtn.addEventListener('click', function () {
+        const isLight = document.documentElement.getAttribute('data-theme') === 'light';
+        if (isLight) {
+          document.documentElement.removeAttribute('data-theme');
+          themeToggleBtn.textContent = 'Light Mode';
+          themeToggleBtn.setAttribute('aria-label', 'Switch to light mode');
+        } else {
+          document.documentElement.setAttribute('data-theme', 'light');
+          themeToggleBtn.textContent = 'Dark Mode';
+          themeToggleBtn.setAttribute('aria-label', 'Switch to dark mode');
+        }
+      });
+
+      document.getElementById('downloadBtn').addEventListener('click', function () {
+        const html = '<!doctype html>\n' + document.documentElement.outerHTML;
+        const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = 'index.html';
+        a.click();
+        URL.revokeObjectURL(url);
+      });
+
+      document.getElementById('connectUsbBtn').addEventListener('click', async function () {
+        if (!('usb' in navigator)) {
+          usbStatus.innerHTML = '<span aria-hidden="true">!</span><span>WebUSB unavailable</span>';
+          usbStatus.classList.remove('connected');
+          return;
+        }
+        try {
+          const device = await navigator.usb.requestDevice({
+            filters: [{ classCode: 0xff, subclassCode: 0x42, protocolCode: 0x01 }]
+          });
+          await device.open();
+          if (device.configuration === null) await device.selectConfiguration(1);
+          const name = device.productName || 'Android ADB';
+          const serial = device.serialNumber ? ` (${device.serialNumber})` : '';
+          usbStatus.innerHTML = `<span aria-hidden="true">●</span><span>Connected: ${name}${serial}</span>`;
+          usbStatus.classList.add('connected');
+        } catch (err) {
+          const msg = err && err.name === 'NotFoundError' ? 'USB cancelled' : `USB error: ${err.message || err}`;
+          usbStatus.innerHTML = `<span aria-hidden="true">○</span><span>${msg}</span>`;
+          usbStatus.classList.remove('connected');
+        }
+      });
+
+      setNow();
+      initMap();
+      renderOutput();
+    })();
+  </script>
+</body>
+</html>
